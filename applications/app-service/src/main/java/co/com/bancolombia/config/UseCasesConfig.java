@@ -1,14 +1,16 @@
 package co.com.bancolombia.config;
 
-import org.springframework.context.annotation.ComponentScan;
+import co.com.bancolombia.model.transferencia.gateways.TransferRepository;
+import co.com.bancolombia.usecase.transferencia.TransferUseCase;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.FilterType;
 
 @Configuration
-@ComponentScan(basePackages = "co.com.bancolombia.usecase",
-        includeFilters = {
-                @ComponentScan.Filter(type = FilterType.REGEX, pattern = "^.+UseCase$")
-        },
-        useDefaultFilters = false)
 public class UseCasesConfig {
+    @Bean
+    public TransferUseCase transferUseCase(TransferRepository repository,
+                                           @Value("${local.customer-id:CLI-01}") String localCustomerId) {
+        return new TransferUseCase(repository, localCustomerId);
+    }
 }

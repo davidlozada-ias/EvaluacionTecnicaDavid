@@ -12,10 +12,8 @@ public class OpenApiConfig {
     public OpenAPI customOpenAPI() {
         return new OpenAPI()
                 .info(new Info()
-                        .title("API de Clientes")
+                        .title("API Banco Cordillera - Transferencias")
                         .version("1.0.0")
-                        .description(
-                                "API REST reactiva para la gestión de clientes"
-                        ));
+                        .description("API reactiva para transferencias internas e historial paginado de cuentas."));
     }
 }

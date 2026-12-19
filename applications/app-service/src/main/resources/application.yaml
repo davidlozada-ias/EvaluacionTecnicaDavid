@@ -8,7 +8,7 @@ spring:
   profiles:
     include: null
   r2dbc:
-    url: "r2dbc:h2:mem:///evaluaciondb;DB_CLOSE_DELAY=-1"
+    url: "${DB_URL:r2dbc:h2:file:///./data/cordillera}"
     username: "sa"
     password: ""
   sql:
@@ -29,3 +29,7 @@ management:
         enabled: true
 cors:
   allowed-origins: "http://localhost:4200,http://localhost:8080"
+local:
+  customer-id: "CLI-01"
+test-data:
+  enabled: ${TEST_DATA_ENABLED:false}

@@ -1,13 +1,24 @@
 package co.com.bancolombia.api;
 
 import co.com.bancolombia.api.constants.ResponseCodes;
-import co.com.bancolombia.api.dto.ApiResponse;
+import co.com.bancolombia.api.dto.ApiErrorResponseDto;
+import co.com.bancolombia.api.dto.TransferHistoryResponseDto;
+import co.com.bancolombia.api.dto.TransferPreviewResponseDto;
+import co.com.bancolombia.api.dto.TransferReceiptResponseDto;
+import co.com.bancolombia.api.dto.TransferRequestDto;
 import co.com.bancolombia.api.exception.ApiException;
-import co.com.bancolombia.model.cliente.Cliente;
-import co.com.bancolombia.usecase.cliente.ClienteUseCase;
+import co.com.bancolombia.model.transferencia.TransferPreview;
+import co.com.bancolombia.model.transferencia.TransferReceipt;
+import co.com.bancolombia.model.transferencia.TransferResult;
+import co.com.bancolombia.model.transferencia.TransferConstants;
+import co.com.bancolombia.usecase.transferencia.TransferUseCase;
+import co.com.bancolombia.usecase.transferencia.TransferUseCaseException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.codec.DecodingException;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.reactive.function.server.ServerRequest;
 import org.springframework.web.reactive.function.server.ServerResponse;
 import reactor.core.publisher.Mono;
@@ -15,153 +26,67 @@ import reactor.core.publisher.Mono;
 @Component
 @RequiredArgsConstructor
 public class Handler {
+    private static final Logger LOGGER = LoggerFactory.getLogger(Handler.class);
+    private final TransferUseCase transferUseCase;
 
-    private final ClienteUseCase clienteUseCase;
-
-    // POST /api/v1/clientes
-    public Mono<ServerResponse> crearCliente(ServerRequest request) {
-
-        return request.bodyToMono(Cliente.class)
-                .switchIfEmpty(Mono.error(
-                        new ApiException(ResponseCodes.CUERPO_OBLIGATORIO)
-                ))
-                .flatMap(clienteUseCase::guardar)
-                .flatMap(cliente ->
-                        responderExito(
-                                ResponseCodes.CLIENTE_CREADO,
-                                cliente
-                        )
-                )
-                .onErrorResume(this::manejarError);
+    public Mono<ServerResponse> transfer(ServerRequest request) {
+        String customerId = request.headers().firstHeader("X-Cliente-Id");
+        String idempotencyKey = request.headers().firstHeader("Idempotency-Key");
+        return request.bodyToMono(TransferRequestDto.class)
+                .switchIfEmpty(Mono.error(new ApiException(ResponseCodes.CUERPO_INVALIDO)))
+                .flatMap(dto -> transferUseCase.transfer(dto.toCommand(), customerId, idempotencyKey))
+                .flatMap(result -> transferResponse(result))
+                .onErrorResume(this::errorResponse);
     }
 
-    // GET /api/v1/clientes
-    public Mono<ServerResponse> listarClientes(ServerRequest request) {
-
-        return clienteUseCase.listarTodos()
-                .collectList()
-                .flatMap(clientes ->
-                        responderExito(
-                                ResponseCodes.CLIENTES_LISTADOS,
-                                clientes
-                        )
-                )
-                .onErrorResume(this::manejarError);
-    }
-
-    // GET /api/v1/clientes/{id}
-    public Mono<ServerResponse> buscarCliente(ServerRequest request) {
-
-        return obtenerId(request)
-                .flatMap(id ->
-                        clienteUseCase.buscarPorId(id)
-                                .flatMap(cliente ->
-                                        responderExito(
-                                                ResponseCodes.CLIENTE_CONSULTADO,
-                                                cliente
-                                        )
-                                )
-                                .switchIfEmpty(Mono.defer(() ->
-                                        responderError(
-                                                ResponseCodes.CLIENTE_NO_ENCONTRADO
-                                        )
-                                ))
-                )
-                .onErrorResume(this::manejarError);
-    }
-
-    // DELETE /api/v1/clientes/{id}
-    public Mono<ServerResponse> eliminarCliente(ServerRequest request) {
-
-        return obtenerId(request)
-                .flatMap(id ->
-                        clienteUseCase.buscarPorId(id)
-                                .flatMap(cliente ->
-                                        clienteUseCase.eliminar(id)
-                                                .then(Mono.defer(() ->
-                                                        responderExito(
-                                                                ResponseCodes.CLIENTE_ELIMINADO,
-                                                                null
-                                                        )
-                                                ))
-                                )
-                                .switchIfEmpty(Mono.defer(() ->
-                                        responderError(
-                                                ResponseCodes.CLIENTE_NO_ENCONTRADO
-                                        )
-                                ))
-                )
-                .onErrorResume(this::manejarError);
-    }
-
-    // Validar identificador
-    private Mono<Long> obtenerId(ServerRequest request) {
-
-        return Mono.fromCallable(() -> {
-
-            try {
-                Long id = Long.valueOf(
-                        request.pathVariable("id")
-                );
-
-                if (id <= 0) {
-                    throw new ApiException(
-                            ResponseCodes.ID_INVALIDO
-                    );
-                }
-
-                return id;
-
-            } catch (NumberFormatException ex) {
-                throw new ApiException(
-                        ResponseCodes.ID_INVALIDO
-                );
-            }
-        });
-    }
-
-    // Respuesta exitosa
-    private <T> Mono<ServerResponse> responderExito(
-            ResponseCodes responseCode,
-            T data) {
-
-        return ServerResponse
-                .status(responseCode.getStatus())
-                .bodyValue(
-                        ApiResponse.success(responseCode, data)
-                );
-    }
-
-    // Respuesta de error
-    private Mono<ServerResponse> responderError(
-            ResponseCodes responseCode) {
-
-        return ServerResponse
-                .status(responseCode.getStatus())
-                .bodyValue(
-                        ApiResponse.error(responseCode)
-                );
-    }
-
-    // Manejo de excepciones
-    private Mono<ServerResponse> manejarError(Throwable ex) {
-
-        if (ex instanceof ApiException apiException) {
-            return responderError(
-                    apiException.getResponseCode()
-            );
+    public Mono<ServerResponse> history(ServerRequest request) {
+        String customerId = request.headers().firstHeader("X-Cliente-Id");
+        int limit;
+        try {
+            limit = request.queryParam("limite")
+                    .map(Integer::parseInt).orElse(TransferConstants.DEFAULT_HISTORY_LIMIT);
+        } catch (NumberFormatException exception) {
+            return errorResponse(new ApiException(ResponseCodes.LIMITE_INVALIDO));
         }
+        return transferUseCase.history(request.pathVariable("cuentaId"), customerId, limit,
+                        request.queryParam("cursor").orElse(null))
+                .map(TransferHistoryResponseDto::from)
+                .doOnNext(page -> LOGGER.info("Transfer history served itemCount={} hasNext={}",
+                        page.items().size(), page.siguienteCursor() != null))
+                .flatMap(response -> ServerResponse.ok().bodyValue(response))
+                .onErrorResume(this::errorResponse);
+    }
 
-        if (ex instanceof IllegalArgumentException
-                || ex instanceof DecodingException) {
-
-            return responderError(
-                    ResponseCodes.VALIDACION_ERROR
-            );
+    private Mono<ServerResponse> transferResponse(TransferResult result) {
+        if (result instanceof TransferPreview preview) {
+            LOGGER.info("Transfer simulation completed");
+            return ServerResponse.ok().bodyValue(TransferPreviewResponseDto.from(preview));
         }
+        if (result instanceof TransferReceipt receipt) {
+            LOGGER.info("Transfer applied reference={}", receipt.id());
+            return ServerResponse.status(HttpStatus.CREATED).bodyValue(TransferReceiptResponseDto.from(receipt));
+        }
+        return Mono.error(new IllegalStateException("Unsupported transfer response type"));
+    }
 
-        return responderError(
-                ResponseCodes.ERROR_INTERNO
-        );
+    private Mono<ServerResponse> errorResponse(Throwable error) {
+        if (error instanceof DecodingException) {
+            return errorResponse(new ApiException(ResponseCodes.CUERPO_INVALIDO));
+        }
+        if (error instanceof TransferUseCaseException useCaseException) {
+            return errorResponse(new ApiException(ResponseCodes.fromCode(useCaseException.getCode()),
+                    useCaseException.getField(), useCaseException.getMessage()));
+        }
+        if (error instanceof ApiException apiException) {
+            LOGGER.warn("API request rejected code={}", apiException.getResponseCode().getCode());
+            return ServerResponse.status(apiException.getResponseCode().getStatus())
+                    .bodyValue(new ApiErrorResponseDto(apiException.getResponseCode().getCode(),
+                            apiException.getField() == null ? "" : apiException.getField(),
+                            apiException.getMessage()));
+        }
+        LOGGER.error("Unhandled API error type={}", error.getClass().getSimpleName());
+        return ServerResponse.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .bodyValue(new ApiErrorResponseDto(ResponseCodes.ERROR_INTERNO.getCode(), "",
+                        ResponseCodes.ERROR_INTERNO.getMessage()));
     }
 }

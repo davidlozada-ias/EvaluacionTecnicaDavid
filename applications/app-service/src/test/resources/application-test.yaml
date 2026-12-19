@@ -1,0 +1,3 @@
+spring:
+  r2dbc:
+    url: "r2dbc:h2:mem:///transfer-test;DB_CLOSE_DELAY=-1"
