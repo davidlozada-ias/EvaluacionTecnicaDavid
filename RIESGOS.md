@@ -1,0 +1,16 @@
+# Riesgos técnicos del corte
+
+| Riesgo | Probabilidad | Impacto | Mitigación / trabajo pendiente |
+|---|---|---|---|
+| Competencia por saldo o cupo GMF entre canales | Media | Alto | Debitar con condición de saldo dentro de transacción y tomar locks determinísticos de origen/destino antes de recalcular el GMF y el cupo. La prueba concurrente comprueba el rechazo al exceder el cupo; repetirla con el motor productivo y carga de nómina. |
+| Fallo entre débito y crédito/registro | Baja | Crítico | Débito, crédito, movimiento e idempotencia comparten transacción reactiva; cualquier error hace rollback. En producción, probar recuperación y reconciliación ante fallos reales de almacenamiento. |
+| Reintento de cliente tras timeout | Media | Alto | UUID idempotente único, huella del cuerpo y respuesta original persistida atómicamente. No cambiar la clave en reintentos. Definir retención/expiración y purga de claves con Operaciones antes de producción (el prototipo conserva las filas). |
+| Simulación y confirmación separadas por cambios concurrentes | Media | Alto | La simulación no reserva saldo/cupo; la operación vuelve a calcular GMF y saldo bajo lock. Informar al usuario si el resultado efectivo difiere del preview y confirmar los valores del comprobante. |
+| p95 del historial no cumple en H2 local | Alta | Alto | La medición sobre 200.000 filas dio GET p95 3.170 ms (objetivo 300 ms); el plan equivalente de H2 reportó 190.002 filas recorridas para 20 resultados. No declarar el requisito cumplido ni habilitar cargas masivas. Optimizar y medir el plan en el motor objetivo; conservar keyset y evitar exportación síncrona. |
+| Clave del cursor decodificable/modificable | Baja | Medio | La consulta siempre limita por cuenta autorizada y liga parámetros; considerar cursor firmado con HMAC y expiración cuando se exponga a clientes externos. |
+| Suplantación de `X-Cliente-Id` en modo local | Media en local, baja detrás del gateway | Crítico | El gateway real debe validar sesión, sobrescribir el header y bloquear acceso directo al servicio. El identificador fijo y CORS del prototipo son solo para desarrollo. |
+| Datos de cuentas o saldos en telemetría | Baja | Alto | No se registran cuerpos, números ni saldos; respuestas de historial enmascaran contrapartes. Revisar configuración de gateway, trazas y logs antes del despliegue. |
+| H2 y datos sintéticos no representan base productiva | Alta | Alto | H2 solo facilita ejecución local; validar SQL, aislamiento, locks, índices, concurrencia, capacidad, backup y recuperación con el motor soportado por el banco. |
+| Estado del cupo exento y cambio de mes | Media | Alto | Se guarda mes de contabilización y se reinicia al primer movimiento del periodo nuevo. Acordar calendario oficial, zona horaria, reversos y conciliación con el sistema tributario antes de producción. |
+| Pruebas de browser/a11y cubren una sola vista y Chromium | Media | Medio | Axe valida WCAG 2.2 AA automatizable en la pantalla principal; completar revisión manual con teclado/lector de pantalla y ejecución en Edge y Firefox. |
+| La observabilidad puede incorporar datos sensibles en el futuro | Baja | Alto | Los logs actuales en Handler y R2DBC registran eventos, códigos, referencias no sensibles y conteos; no agregar bodies, headers, cuentas, saldos ni montos. Revisar cambios de logging en cada PR. |

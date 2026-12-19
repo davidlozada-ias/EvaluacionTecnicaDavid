@@ -1,47 +1,65 @@
-# Proyecto Base Implementando Clean Architecture
+# Banco Cordillera ‚Äî transferencias internas
 
-## Antes de Iniciar
+Corte vertical local para transferir entre cuentas del banco y consultar un historial paginado. Para ejecutar la aplicaci√≥n requiere Java 21. Node.js 22.12 o superior solo se necesita para las pruebas de navegador.
 
-Empezaremos por explicar los diferentes componentes del proyectos y partiremos de los componentes externos, continuando con los componentes core de negocio (dominio) y por ˙ltimo el inicio y configuraciÛn de la aplicaciÛn.
+## Ejecutar localmente
 
-Lee el artÌculo [Clean Architecture ó Aislando los detalles](https://medium.com/bancolombia-tech/clean-architecture-aislando-los-detalles-4f9530f35d7a)
+```powershell
+.\gradlew.bat :app-service:bootRun
+```
 
-# Arquitectura
+Ese es el √∫nico comando para iniciar el proyecto desde la ra√≠z del repositorio. Despu√©s abre <http://localhost:8080>. La base local es H2 en `applications/app-service/data/cordillera`; los registros permanecen entre reinicios. Para cambiar el archivo, define `DB_URL` como una URL R2DBC de H2. En modo local, la identidad de gateway predeterminada es `CLI-01` (`local.customer-id` en `application.yaml`); el navegador env√≠a ese identificador y la cuenta de origen `C-001` est√° configurada en `static/index.html`. No usar este mecanismo local como autenticaci√≥n de producci√≥n.
 
-![Clean Architecture](https://miro.medium.com/max/1400/1*ZdlHz8B0-qu9Y-QO3AXR_w.png)
+El API implementa `POST /api/v1/transferencias` y `GET /api/v1/cuentas/{cuentaId}/transferencias`. Usa `X-Cliente-Id` y `Idempotency-Key` seg√∫n el contrato. La paginaci√≥n es keyset con cursor; el formulario primero simula y solo aplica al confirmar.
 
-## Domain
+## Arquitectura
 
-Es el mÛdulo m·s interno de la arquitectura, pertenece a la capa del dominio y encapsula la lÛgica y reglas del negocio mediante modelos y entidades del dominio.
+El corte conserva las capas de arquitectura limpia de la plantilla: las entidades y el gateway de transferencias viven en `domain/model`; las reglas, c√°lculos, validaciones y casos de uso en `domain/usecase`; la implementaci√≥n transaccional R2DBC en `infrastructure/driven-adapters/r2dbc-h2`; y el handler funcional, DTOs HTTP, excepciones traducidas, constantes de respuesta y documentaci√≥n OpenAPI en `infrastructure/entry-points/reactive-web`. `UseCasesConfig` conecta el caso de uso con el gateway sin acoplar el dominio a Spring ni a SQL.
 
-## Usecases
+Swagger UI est√° disponible en <http://localhost:8080/v3/swagger-ui.html> y el documento OpenAPI en <http://localhost:8080/v3/api-docs>.
 
-Este mÛdulo gradle perteneciente a la capa del dominio, implementa los casos de uso del sistema, define lÛgica de aplicaciÛn y reacciona a las invocaciones desde el mÛdulo de entry points, orquestando los flujos hacia el mÛdulo de entities.
+## Pruebas automatizadas
 
-## Infrastructure
+La primera vez, instala Playwright y Chromium:
 
-### Helpers
+```powershell
+Push-Location client
+npm.cmd ci
+npx.cmd playwright install chromium
+Pop-Location
+```
 
-En el apartado de helpers tendremos utilidades generales para los Driven Adapters y Entry Points.
+Luego ejecuta este √∫nico comando desde la ra√≠z para correr las pruebas backend/integraci√≥n, los tests de cliente y el an√°lisis WCAG 2.2 AA con axe-core en Chromium:
 
-Estas utilidades no est·n arraigadas a objetos concretos, se realiza el uso de generics para modelar comportamientos
-genÈricos de los diferentes objetos de persistencia que puedan existir, este tipo de implementaciones se realizan
-basadas en el patrÛn de diseÒo [Unit of Work y Repository](https://medium.com/@krzychukosobudzki/repository-design-pattern-bc490b256006)
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\test.ps1
+```
 
-Estas clases no puede existir solas y debe heredarse su compartimiento en los **Driven Adapters**
+El `ExecutionPolicy Bypass` aplica solo a este proceso de PowerShell; no cambia la pol√≠tica de ejecuci√≥n de Windows.
 
-### Driven Adapters
+## Verificaci√≥n de rendimiento
 
-Los driven adapter representan implementaciones externas a nuestro sistema, como lo son conexiones a servicios rest,
-soap, bases de datos, lectura de archivos planos, y en concreto cualquier origen y fuente de datos con la que debamos
-interactuar.
+Genera un historial sint√©tico de 200.000 transferencias para `C-005` y ejecuta la medici√≥n GET/POST indicada en el requisito. Los datos se crean solo cuando se habilita expresamente la propiedad:
 
-### Entry Points
+```powershell
+$env:TEST_DATA_ENABLED = "true"
+.\gradlew.bat :app-service:bootRun
+```
 
-Los entry points representan los puntos de entrada de la aplicaciÛn o el inicio de los flujos de negocio.
+En otra terminal, desde la ra√≠z:
 
-## Application
+```powershell
+node scripts\benchmark.js
+```
 
-Este mÛdulo es el m·s externo de la arquitectura, es el encargado de ensamblar los distintos mÛdulos, resolver las dependencias y crear los beans de los casos de use (UseCases) de forma autom·tica, inyectando en Èstos instancias concretas de las dependencias declaradas. Adem·s inicia la aplicaciÛn (es el ˙nico mÛdulo del proyecto donde encontraremos la funciÛn ìpublic static void main(String[] args)î.
+La carga sint√©tica se borra y regenera al arrancar con `TEST_DATA_ENABLED=true`; no representa un libro contable ni altera saldos. El script mide p√°ginas por cursor y 30 POST con claves √∫nicas, imprime p95 y devuelve error si exceden 300 ms/400 ms en el equipo local. √öltima medici√≥n local: GET p95 **3.170,0 ms** (no cumple 300 ms); POST p95 **35,6 ms** (cumple 400 ms). La consulta usa keyset y evita el coste de `OFFSET`, pero el plan de H2 a√∫n recorri√≥ 190.002 filas para una p√°gina de 20 en el conjunto sint√©tico. No se afirma que el umbral GET est√© cumplido: se requiere optimizar/validar el plan en el motor destino antes de aceptar esta carga.
 
-**Los beans de los casos de uso se disponibilizan automaticamente gracias a un '@ComponentScan' ubicado en esta capa.**
+La interfaz usa una paleta azul oscuro y amarilla propia de Banco Cordillera; no incorpora logotipos. Los logs de infraestructura omiten cuerpos, n√∫meros de cuenta, saldos y montos.
+
+## Local en contenedor
+
+```powershell
+docker compose up --build
+```
+
+Los datos H2 se conservan en el volumen `cordillera-data`. Para revisar supuestos, an√°lisis del incidente y extensiones, consulta `DECISIONES.md`, `INCIDENTE.md`, `RIESGOS.md` y `GUIA-EXTENSION.md`.
