@@ -7,6 +7,8 @@ FROM eclipse-temurin:21-jdk-alpine AS builder
 
 WORKDIR /app
 
+RUN mkdir -p /app/data
+
 # Copiar el proyecto completo
 COPY . .
 
@@ -32,6 +34,8 @@ WORKDIR /app
 COPY --from=builder --chown=appuser:appgroup \
     /app/applications/app-service/build/libs/*.jar \
     /app/app.jar
+
+RUN chown -R appuser:appgroup /app/data
 
 # Configuración JVM
 ENV JAVA_OPTS="-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError -XX:+HeapDumpOnOutOfMemoryError"
