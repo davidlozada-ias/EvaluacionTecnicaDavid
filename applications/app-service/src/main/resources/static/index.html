@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#003b71">
+  <title>Transferencias | Banco Cordillera</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body data-account-id="C-001" data-customer-id="CLI-01">
+  <a class="skip-link" href="#main">Saltar al contenido principal</a>
+  <header class="site-header">
+    <div class="brand"><span>Banco Cordillera</span></div>
+    <span class="environment">Entorno local</span>
+  </header>
+  <main id="main" class="layout">
+    <section class="intro" aria-labelledby="page-title">
+      <p class="eyebrow">Banca personal</p>
+      <h1 id="page-title">Transferir y consultar</h1>
+      <p>Envía dinero a otra cuenta del banco y consulta tus movimientos recientes.</p>
+      <div class="account-card">
+        <span class="account-icon" aria-hidden="true">↓</span>
+        <div><span class="muted">Cuenta de origen</span><strong>Cuenta de ahorros · terminada en 5678</strong></div>
+      </div>
+    </section>
+
+    <section class="panel transfer-panel" aria-labelledby="transfer-title">
+      <div class="panel-heading">
+        <div><p class="eyebrow">Nueva operación</p><h2 id="transfer-title">Transferir dinero</h2></div>
+        <span class="secure-mark" aria-label="Conexión segura">●</span>
+      </div>
+      <form id="transfer-form" novalidate>
+        <div class="field">
+          <label for="destination">Número de cuenta destino</label>
+          <input id="destination" name="numeroCuentaDestino" type="password" inputmode="numeric"
+                 autocomplete="off" maxlength="10" pattern="[0-9]{10}" required aria-describedby="destination-help destination-error">
+          <span id="destination-help" class="hint">Cuenta del Banco Cordillera, 10 dígitos.</span>
+          <span id="destination-error" class="field-error" aria-live="polite"></span>
+        </div>
+        <div class="field">
+          <label for="amount">Monto a transferir (COP)</label>
+          <input id="amount" name="monto" type="number" min="1000" max="50000000" step="1"
+                 inputmode="numeric" required aria-describedby="amount-help amount-error">
+          <span id="amount-help" class="hint">Entre $1.000 y $50.000.000, en pesos enteros.</span>
+          <span id="amount-error" class="field-error" aria-live="polite"></span>
+        </div>
+        <div class="field">
+          <label for="description">Descripción <span class="optional">(opcional)</span></label>
+          <input id="description" name="descripcion" type="text" maxlength="60" autocomplete="off"
+                 aria-describedby="description-help description-error">
+          <span id="description-help" class="hint">Hasta 60 letras, números, espacios y . , -</span>
+          <span id="description-error" class="field-error" aria-live="polite"></span>
+        </div>
+        <div id="preview" class="preview" hidden aria-live="polite">
+          <h3>Antes de confirmar</h3>
+          <dl><div><dt>Monto</dt><dd id="preview-amount"></dd></div>
+            <div><dt>GMF</dt><dd id="preview-gmf"></dd></div>
+            <div class="total"><dt>Débito total</dt><dd id="preview-total"></dd></div></dl>
+        </div>
+        <div id="form-message" class="form-message" role="status" aria-live="polite"></div>
+        <button id="preview-button" class="button button-secondary" type="button">Calcular antes de confirmar</button>
+        <button id="submit-button" class="button button-primary" type="submit" disabled>Confirmar transferencia</button>
+      </form>
+      <section id="receipt" class="receipt" hidden aria-labelledby="receipt-title" tabindex="-1">
+        <h3 id="receipt-title">Transferencia aplicada</h3>
+        <p id="receipt-reference"></p>
+        <p id="receipt-destination"></p>
+        <p id="receipt-total"></p>
+      </section>
+    </section>
+
+    <section class="panel history-panel" aria-labelledby="history-title">
+      <div class="panel-heading">
+        <div><p class="eyebrow">Actividad de la cuenta</p><h2 id="history-title">Historial</h2></div>
+        <span class="history-count" id="history-count" aria-live="polite"></span>
+      </div>
+      <div id="history-status" role="status" aria-live="polite"></div>
+      <div class="table-wrap">
+        <table>
+          <caption class="sr-only">Transferencias recientes de la cuenta seleccionada</caption>
+          <thead><tr><th scope="col">Movimiento</th><th scope="col">Contraparte</th><th scope="col">Monto</th><th scope="col">Fecha</th></tr></thead>
+          <tbody id="history-items"></tbody>
+        </table>
+      </div>
+      <button id="load-more" class="button button-secondary load-more" type="button" hidden>Cargar más movimientos</button>
+    </section>
+  </main>
+  <footer><span>Banco Cordillera</span><span>Tu información se trata de forma segura.</span></footer>
+</body>
+</html>
